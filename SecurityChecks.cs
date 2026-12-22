@@ -14,13 +14,13 @@ namespace TitanToolsDesktopSync {
         private sealed class Endpoint : HttpMessageHandler {
             private readonly string key;
             private readonly bool loot;
-            private readonly bool permitted, reviewEnabled;
+            private readonly bool permitted, guildSyncEnabled;
             private readonly string lootResponse;
             private readonly CancellationTokenSource cancelAfterPermission;
             internal int Posts;
-            internal Endpoint(string key,bool loot=false,bool permitted=true,CancellationTokenSource cancelAfterPermission=null,bool reviewEnabled=true,string lootResponse=null) {
+            internal Endpoint(string key,bool loot=false,bool permitted=true,CancellationTokenSource cancelAfterPermission=null,bool guildSyncEnabled=true,string lootResponse=null) {
                 this.key=key;this.loot=loot;this.permitted=permitted;this.cancelAfterPermission=cancelAfterPermission;
-                this.reviewEnabled=reviewEnabled;this.lootResponse=lootResponse;
+                this.guildSyncEnabled=guildSyncEnabled;this.lootResponse=lootResponse;
             }
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation) {
                 Assert(request.RequestUri.AbsoluteUri=="https://forever.titan-guild.com.au/api/profession-sync"+(loot?"/loot-history":""),"Unexpected destination");
@@ -29,7 +29,8 @@ namespace TitanToolsDesktopSync {
                     Assert(request.Content==null,"Permissions check must not transmit any loot data");
                     if(cancelAfterPermission!=null) cancelAfterPermission.Cancel();
                     var response=new HttpResponseMessage(permitted?HttpStatusCode.NoContent:HttpStatusCode.Forbidden);
-                    if(reviewEnabled) response.Headers.Add("X-TitanTools-Loot-Review","1");
+                    response.Headers.Add("X-TitanTools-Loot-Review","1");
+                    if(guildSyncEnabled) response.Headers.Add("X-TitanTools-Guild-Sync","1");
                     return Task.FromResult(response);
                 }
                 Assert(request.Method==HttpMethod.Post,"Unexpected upload method");
@@ -66,11 +67,11 @@ namespace TitanToolsDesktopSync {
             Assert(!encrypted.Contains(key) && RecipeSync.Unprotect(encrypted)==key,"Windows user encryption did not round-trip");
             Assert(RecipeSync.Send("recipe envelope",123,key,new Endpoint(key)).saved==1,"Expected bounded Tracker JSON report");
             Assert(RecipeSync.SendLoot("loot envelope",key,new Endpoint(key,true)).added==1,"Expected loot-only HTTP report");
-            var held=RecipeSync.SendLoot("loot envelope",key,new Endpoint(key,true,lootResponse:"{\"added\":0,\"duplicates\":0,\"queued\":1,\"awaitingReview\":1,\"dismissed\":0}"));
-            Assert(held.queued==1 && held.awaitingReview==1,"Expected pending loot to be reported without republishing");
-            var olderTracker=new Endpoint(key,true,reviewEnabled:false);
+            var recovered=RecipeSync.SendLoot("loot envelope",key,new Endpoint(key,true,lootResponse:"{\"added\":0,\"duplicates\":1,\"recovered\":1,\"dismissed\":0}"));
+            Assert(recovered.duplicates==1 && recovered.recovered==1,"Expected recovered loot to be counted separately");
+            var olderTracker=new Endpoint(key,true,guildSyncEnabled:false);
             try { RecipeSync.SendLoot("loot envelope",key,olderTracker); throw new Exception("Unprotected loot upload was accepted."); }
-            catch(InvalidDataException) { Assert(olderTracker.Posts==0,"Loot was sent to a Tracker without review support"); }
+            catch(InvalidDataException) { Assert(olderTracker.Posts==0,"Loot was sent to a Tracker without automatic guild sync support"); }
             var reports=new[]{new SkillReportRow{character="Sample Smith",profession=356,skill=90,max=150,seen=1700000000000}};
             Assert(RecipeSync.SendSkills(reports,key,new SkillEndpoint(key)).saved==1,"Expected an independent skill sync report");
             foreach(var status in new[]{HttpStatusCode.NotFound,HttpStatusCode.MethodNotAllowed})

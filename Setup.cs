@@ -29,7 +29,7 @@ namespace TitanToolsDesktopSync {
         private readonly ComboBox account = Picker("WoW account"), character = Picker("Character");
         private readonly TextBox firstKey = KeyField("Device key"), newKey = KeyField("New device key");
         private readonly CheckBox collector = new CheckBox {
-            Text = "Include guild reports (collector keys)", AutoSize = true, ForeColor = Muted, BackColor = Canvas
+            Text = "Include guild profession reports", AutoSize = true, ForeColor = Muted, BackColor = Canvas
         };
         private readonly Label state = Caption("", Ink), stateHint = Caption("", Muted), checkSummary = Caption("", Muted), notice = Caption("", Gold);
         private readonly TableLayoutPanel characterRow = new TableLayoutPanel {
@@ -931,7 +931,7 @@ namespace TitanToolsDesktopSync {
             if (!String.IsNullOrEmpty(latest.error)) text.AppendLine(latest.error);
             if (latest.result != null) {
                 AppendTime(text, "Last recipe upload ", latest.lastSuccess);
-                text.AppendLine(latest.result.saved + " saved, " + latest.result.unchanged + " unchanged, " + latest.result.held + " held for review.");
+                text.AppendLine(latest.result.saved + " saved, " + latest.result.unchanged + " unchanged.");
                 foreach (var row in latest.result.skipped ?? new Skip[0])
                     text.AppendLine(row.character + " · " + ProfessionName(row.profession) + " · " + row.reason);
             }
@@ -948,7 +948,7 @@ namespace TitanToolsDesktopSync {
             if (loot != null && !String.IsNullOrEmpty(loot.error)) text.AppendLine("Loot history: " + loot.error);
             if (loot != null && loot.result != null) {
                 text.AppendLine("Loot history: " + loot.result.added + " added, " + loot.result.duplicates + " already on the site.");
-                if (loot.result.awaitingReview > 0) text.AppendLine(loot.result.awaitingReview + " loot awards awaiting officer review.");
+                if (loot.result.recovered > 0) text.AppendLine(loot.result.recovered + " previously submitted loot awards also synced.");
                 if (loot.result.dismissed > 0) text.AppendLine(loot.result.dismissed + " loot awards previously dismissed.");
                 AppendTime(text, "Last loot upload ", loot.lastSuccess);
             } else if (loot == null || String.IsNullOrEmpty(loot.error)) text.AppendLine("Loot history is waiting for an upload.");

@@ -33,15 +33,15 @@ Open **Last sync report** to see the latest attempted check, the last successful
 
 The app sends character names, learned recipe IDs, reported profession ranks and caps, and eligible loot awards to the Tracker over HTTPS. It reads the local file as data, runs no Lua, and collects no analytics. Windows encrypts the stored key for your Windows user. The guild owner can revoke it.
 
-The Tracker saves member recipe additions for their linked characters and skips ambiguous matches. The guild owner reviews proposed removals, restored recipes and guild collector changes under **Officer Hub → TitanTools imports → Recipe sync**. Desktop Sync skips unchanged data.
+The Tracker adds recipes for unambiguously matched guild characters. Sync never removes a recipe or restores one retired by an officer. Desktop Sync skips unchanged data.
 
-Keys requested by members can update recipes and skills only for characters linked to the requesting Tracker account. For an owner-managed guild collector, select **Include guild reports** during pairing to submit cached guild recipes for owner review. Automatic skill updates require a linked member device key. Use a separate key for each device you authorise.
+Select **Include guild profession reports** during pairing to share recipes and skill reports your addon has collected from the guild. A character’s own skill report takes precedence over relayed reports. Use a separate key for each device you authorise.
 
 ### Guild loot history
 
-Desktop Sync includes guild loot history for the selected WoW account. It checks that your key can upload and that the Tracker supports officer review before sending loot. Pause background sync to stop all scheduled uploads. If you replace a member device key in the Tracker, the old key stops working and the new key is shown once.
+Desktop Sync includes guild loot history for the selected WoW account. It checks that your key can upload and that the Tracker supports automatic guild sync before sending loot. Pause background sync to stop all scheduled uploads. If you replace a member device key in the Tracker, the old key stops working and the new key is shown once.
 
-Desktop Sync sends up to 500 eligible delivered awards from the selected addon save in TitanTools History format. The Tracker queues new desktop awards under **Officer Hub → Admin & Maintenance → TitanTools imports → Review synced loot**. An officer publishes checked awards to Loot History. The Tracker ignores duplicates, including awards already added by an officer. Removing a local award does not delete it from the Tracker. **Legacy Loot History Import** in Officer Hub accepts a History code from TitanTools → Raid Loot → Settings → Export → History.
+Desktop Sync sends up to 500 eligible delivered awards from the selected addon save in TitanTools History format. The Tracker adds new awards automatically and ignores duplicates, including awards already added by an officer. Removing a local award does not delete it from the Tracker. **Legacy Loot History Import** in Officer Hub accepts a History code from TitanTools → Raid Loot → Settings → Export → History.
 
 ## Build and verify
 
