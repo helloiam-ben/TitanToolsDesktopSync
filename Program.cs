@@ -18,8 +18,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TitanTools Desktop Sync")]
 [assembly: AssemblyProduct("TitanTools Desktop Sync")]
-[assembly: AssemblyVersion("1.3.2.0")]
-[assembly: AssemblyFileVersion("1.3.2.0")]
+[assembly: AssemblyVersion("1.3.3.0")]
+[assembly: AssemblyFileVersion("1.3.3.0")]
 
 namespace TitanToolsDesktopSync {
     internal static class Program {
@@ -123,8 +123,7 @@ namespace TitanToolsDesktopSync {
     internal sealed class LootResult {
         public int added {get;set;}
         public int duplicates {get;set;}
-        public int queued {get;set;}
-        public int awaitingReview {get;set;}
+        public int recovered {get;set;}
         public int dismissed {get;set;}
     }
     internal sealed class SkillsReport {
@@ -250,6 +249,7 @@ namespace TitanToolsDesktopSync {
                 finally { gate.ReleaseMutex(); }
             }
         }
+        private const string GuildSyncFingerprint = "guild-sync-1\n";
         private static int Upload(CancellationToken cancellation) {
             cancellation.ThrowIfCancellationRequested();
             var settings=ReadSettings();
@@ -276,7 +276,7 @@ namespace TitanToolsDesktopSync {
                     int count;
                     string text=cache.Export(owner,out count,settings.includeGuildCache,allowEmpty:true);
                     if(text==null) return;
-                    string hash=Fingerprint(text);
+                    string hash=Fingerprint(GuildSyncFingerprint+text);
                     if(previous.error==null && previous.fingerprint==hash) {
                         if(previous.snapshotAt==cache.SnapshotAt) return;
                         if(previous.result!=null && previous.result.held==0 && (previous.result.skipped ?? new Skip[0]).Length==0) {
@@ -299,7 +299,7 @@ namespace TitanToolsDesktopSync {
                     if(owner==null) return;
                     var reports=cache.ExportSkills(owner,settings.includeGuildCache);
                     if(reports.Length==0) return;
-                    string hash=Fingerprint(Json().Serialize(reports));
+                    string hash=Fingerprint(GuildSyncFingerprint+Json().Serialize(reports));
                     if(skills.error==null && skills.fingerprint==hash && skills.result!=null &&
                         (skills.snapshotAt==cache.SnapshotAt || (skills.result.skipped ?? new Skip[0]).Length==0)) {
                         skills.snapshotAt=cache.SnapshotAt;
@@ -323,7 +323,7 @@ namespace TitanToolsDesktopSync {
                 loot.error=TrySync(delegate {
                     string text=cache.ExportLoot();
                     if(text==null) return;
-                    string hash=Fingerprint(text);
+                    string hash=Fingerprint(GuildSyncFingerprint+text);
                     if(loot.error==null && loot.fingerprint==hash) return;
                     cancellation.ThrowIfCancellationRequested();
                     loot.result=SendLoot(text,key(),null,cancellation);
@@ -366,11 +366,11 @@ namespace TitanToolsDesktopSync {
         internal static LootResult SendLoot(string text,string key,HttpMessageHandler handler=null,CancellationToken cancellation=default(CancellationToken)) {
             using(var client=Connect(key,handler)) {
                 if(!CheckDeviceAccess(client,key,cancellation))
-                    throw new InvalidDataException("The Tracker has not enabled protected loot uploads yet. Recipes and skills will still sync.");
+                    throw new InvalidDataException("The Tracker does not support automatic guild loot sync yet. Recipes and skills will still sync.");
                 var answer=Send<LootResult>(client,LootRoute,new {text=text},key,cancellation);
-                if(answer==null || answer.added<0 || answer.duplicates<0 || answer.queued<0 || answer.awaitingReview<answer.queued || answer.dismissed<0)
+                if(answer==null || answer.added<0 || answer.duplicates<0 || answer.recovered<0 || answer.recovered>500 || answer.dismissed<0)
                     throw new InvalidDataException("The Tracker returned an invalid loot sync report.");
-                long total=(long)answer.added+answer.duplicates+answer.awaitingReview+answer.dismissed;
+                long total=(long)answer.added+answer.duplicates+answer.dismissed;
                 if(total<1 || total>500)
                     throw new InvalidDataException("The Tracker returned an invalid loot sync report.");
                 return answer;
@@ -387,7 +387,7 @@ namespace TitanToolsDesktopSync {
                 return answer;
             }
         }
-        private const string LootReviewHeader="X-TitanTools-Loot-Review";
+        private const string LootProtocolHeader="X-TitanTools-Loot-Review", GuildSyncHeader="X-TitanTools-Guild-Sync";
         private static bool CheckDeviceAccess(HttpClient client,string key,CancellationToken cancellation=default(CancellationToken)) {
             cancellation.ThrowIfCancellationRequested();
             using(var request=NewRequest(HttpMethod.Get,LootRoute,key))
@@ -396,7 +396,7 @@ namespace TitanToolsDesktopSync {
                 if(reply.StatusCode!=HttpStatusCode.NoContent)
                     throw new InvalidDataException("The Tracker could not verify this device key.");
                 System.Collections.Generic.IEnumerable<string> values;
-                if(!reply.Headers.TryGetValues(LootReviewHeader,out values)) return false;
+                if(!reply.Headers.TryGetValues(GuildSyncHeader,out values)) return false;
                 foreach(string value in values) if(value=="1") return true;
                 return false;
             }
@@ -418,7 +418,7 @@ namespace TitanToolsDesktopSync {
         private static HttpRequestMessage NewRequest(HttpMethod method,string route,string key) {
             var request=new HttpRequestMessage(method,Website+route);
             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
-            if(route==LootRoute && method==HttpMethod.Post) request.Headers.Add(LootReviewHeader,"1");
+            if(route==LootRoute && method==HttpMethod.Post) request.Headers.Add(LootProtocolHeader,"1");
             return request;
         }
         private static T Send<T>(HttpClient client,string route,object body,string key,CancellationToken cancellation) {
