@@ -14,11 +14,13 @@ namespace TitanToolsDesktopSync {
         private sealed class Endpoint : HttpMessageHandler {
             private readonly string key;
             private readonly bool loot;
-            private readonly bool permitted;
+            private readonly bool permitted, reviewEnabled;
+            private readonly string lootResponse;
             private readonly CancellationTokenSource cancelAfterPermission;
             internal int Posts;
-            internal Endpoint(string key,bool loot=false,bool permitted=true,CancellationTokenSource cancelAfterPermission=null) {
+            internal Endpoint(string key,bool loot=false,bool permitted=true,CancellationTokenSource cancelAfterPermission=null,bool reviewEnabled=true,string lootResponse=null) {
                 this.key=key;this.loot=loot;this.permitted=permitted;this.cancelAfterPermission=cancelAfterPermission;
+                this.reviewEnabled=reviewEnabled;this.lootResponse=lootResponse;
             }
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation) {
                 Assert(request.RequestUri.AbsoluteUri=="https://forever.titan-guild.com.au/api/profession-sync"+(loot?"/loot-history":""),"Unexpected destination");
@@ -26,14 +28,17 @@ namespace TitanToolsDesktopSync {
                 if(loot && request.Method==HttpMethod.Get) {
                     Assert(request.Content==null,"Permissions check must not transmit any loot data");
                     if(cancelAfterPermission!=null) cancelAfterPermission.Cancel();
-                    return Task.FromResult(new HttpResponseMessage(permitted?HttpStatusCode.NoContent:HttpStatusCode.Forbidden));
+                    var response=new HttpResponseMessage(permitted?HttpStatusCode.NoContent:HttpStatusCode.Forbidden);
+                    if(reviewEnabled) response.Headers.Add("X-TitanTools-Loot-Review","1");
+                    return Task.FromResult(response);
                 }
                 Assert(request.Method==HttpMethod.Post,"Unexpected upload method");
+                if(loot) Assert(request.Headers.Contains("X-TitanTools-Loot-Review"),"Expected protected loot protocol header");
                 Posts++;
                 string body=request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 Assert(body==(loot?"{\"text\":\"loot envelope\"}":"{\"text\":\"recipe envelope\",\"snapshotAt\":123}") && !body.Contains(key),"Unexpected payload");
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
-                    Content=new StringContent(loot?"{\"added\":1,\"duplicates\":0}":"{\"saved\":1,\"held\":0,\"unchanged\":0,\"skipped\":[]}",Encoding.UTF8,"application/json")
+                    Content=new StringContent(loot?(lootResponse ?? "{\"added\":1,\"duplicates\":0}"):"{\"saved\":1,\"held\":0,\"unchanged\":0,\"skipped\":[]}",Encoding.UTF8,"application/json")
                 });
             }
         }
@@ -61,6 +66,11 @@ namespace TitanToolsDesktopSync {
             Assert(!encrypted.Contains(key) && RecipeSync.Unprotect(encrypted)==key,"Windows user encryption did not round-trip");
             Assert(RecipeSync.Send("recipe envelope",123,key,new Endpoint(key)).saved==1,"Expected bounded Tracker JSON report");
             Assert(RecipeSync.SendLoot("loot envelope",key,new Endpoint(key,true)).added==1,"Expected loot-only HTTP report");
+            var held=RecipeSync.SendLoot("loot envelope",key,new Endpoint(key,true,lootResponse:"{\"added\":0,\"duplicates\":0,\"queued\":1,\"awaitingReview\":1,\"dismissed\":0}"));
+            Assert(held.queued==1 && held.awaitingReview==1,"Expected pending loot to be reported without republishing");
+            var olderTracker=new Endpoint(key,true,reviewEnabled:false);
+            try { RecipeSync.SendLoot("loot envelope",key,olderTracker); throw new Exception("Unprotected loot upload was accepted."); }
+            catch(InvalidDataException) { Assert(olderTracker.Posts==0,"Loot was sent to a Tracker without review support"); }
             var reports=new[]{new SkillReportRow{character="Sample Smith",profession=356,skill=90,max=150,seen=1700000000000}};
             Assert(RecipeSync.SendSkills(reports,key,new SkillEndpoint(key)).saved==1,"Expected an independent skill sync report");
             foreach(var status in new[]{HttpStatusCode.NotFound,HttpStatusCode.MethodNotAllowed})
