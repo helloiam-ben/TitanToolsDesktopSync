@@ -948,6 +948,8 @@ namespace TitanToolsDesktopSync {
             if (loot != null && !String.IsNullOrEmpty(loot.error)) text.AppendLine("Loot history: " + loot.error);
             if (loot != null && loot.result != null) {
                 text.AppendLine("Loot history: " + loot.result.added + " added, " + loot.result.duplicates + " already on the site.");
+                if (loot.result.awaitingReview > 0) text.AppendLine(loot.result.awaitingReview + " loot awards awaiting officer review.");
+                if (loot.result.dismissed > 0) text.AppendLine(loot.result.dismissed + " loot awards previously dismissed.");
                 AppendTime(text, "Last loot upload ", loot.lastSuccess);
             } else if (loot == null || String.IsNullOrEmpty(loot.error)) text.AppendLine("Loot history is waiting for an upload.");
             return text.ToString();

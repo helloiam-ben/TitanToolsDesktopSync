@@ -18,8 +18,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TitanTools Desktop Sync")]
 [assembly: AssemblyProduct("TitanTools Desktop Sync")]
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyFileVersion("1.3.2.0")]
 
 namespace TitanToolsDesktopSync {
     internal static class Program {
@@ -123,6 +123,9 @@ namespace TitanToolsDesktopSync {
     internal sealed class LootResult {
         public int added {get;set;}
         public int duplicates {get;set;}
+        public int queued {get;set;}
+        public int awaitingReview {get;set;}
+        public int dismissed {get;set;}
     }
     internal sealed class SkillsReport {
         public long snapshotAt {get;set;}
@@ -182,20 +185,35 @@ namespace TitanToolsDesktopSync {
             SavePreferences(preferences);
         }
         private static void SavePreferences(AppPreferences preferences) {
+            EnsureLocalPath(PreferencesFile);
             Directory.CreateDirectory(Folder);
             Save(PreferencesFile,preferences);
         }
         internal static bool ValidKey(string key) { return key!=null && KeyPattern.IsMatch(key); }
+        internal static void RejectLocalReparsePoint(string path) {
+            try {
+                if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
+                    throw new InvalidDataException("Desktop Sync cannot use a redirected local settings or installation path.");
+            } catch(FileNotFoundException) { }
+            catch(DirectoryNotFoundException) { }
+        }
+        private static void EnsureLocalPath(string path) {
+            RejectLocalReparsePoint(Folder);
+            RejectLocalReparsePoint(path);
+        }
         private static T Read<T>(string path) where T:class {
+            EnsureLocalPath(path);
             var file=new FileInfo(path);
             if (!file.Exists) return null;
             if(file.Length>1024*1024) throw new InvalidDataException("A local sync file exceeds the size limit.");
             return Json().Deserialize<T>(File.ReadAllText(path,Encoding.UTF8));
         }
         private static void Save(string path, object data) {
+            EnsureLocalPath(path);
             string temp=path+"."+Guid.NewGuid().ToString("N");
             try {
-                File.WriteAllText(temp,Json().Serialize(data),new UTF8Encoding(false));
+                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using(var writer=new StreamWriter(stream,new UTF8Encoding(false))) writer.Write(Json().Serialize(data));
                 if(File.Exists(path)) File.Replace(temp,path,null);
                 else File.Move(temp,path);
             } finally { if(File.Exists(temp)) File.Delete(temp); }
@@ -347,10 +365,13 @@ namespace TitanToolsDesktopSync {
         }
         internal static LootResult SendLoot(string text,string key,HttpMessageHandler handler=null,CancellationToken cancellation=default(CancellationToken)) {
             using(var client=Connect(key,handler)) {
-                CheckDeviceAccess(client,key,cancellation);
+                if(!CheckDeviceAccess(client,key,cancellation))
+                    throw new InvalidDataException("The Tracker has not enabled protected loot uploads yet. Recipes and skills will still sync.");
                 var answer=Send<LootResult>(client,LootRoute,new {text=text},key,cancellation);
-                if(answer==null || answer.added<0 || answer.added>500 || answer.duplicates<0 || answer.duplicates>500
-                    || answer.added+answer.duplicates<1 || answer.added+answer.duplicates>500)
+                if(answer==null || answer.added<0 || answer.duplicates<0 || answer.queued<0 || answer.awaitingReview<answer.queued || answer.dismissed<0)
+                    throw new InvalidDataException("The Tracker returned an invalid loot sync report.");
+                long total=(long)answer.added+answer.duplicates+answer.awaitingReview+answer.dismissed;
+                if(total<1 || total>500)
                     throw new InvalidDataException("The Tracker returned an invalid loot sync report.");
                 return answer;
             }
@@ -366,13 +387,18 @@ namespace TitanToolsDesktopSync {
                 return answer;
             }
         }
-        private static void CheckDeviceAccess(HttpClient client,string key,CancellationToken cancellation=default(CancellationToken)) {
+        private const string LootReviewHeader="X-TitanTools-Loot-Review";
+        private static bool CheckDeviceAccess(HttpClient client,string key,CancellationToken cancellation=default(CancellationToken)) {
             cancellation.ThrowIfCancellationRequested();
             using(var request=NewRequest(HttpMethod.Get,LootRoute,key))
             using(var reply=client.SendAsync(request,cancellation).GetAwaiter().GetResult()) {
                 CheckStatus(reply,true);
                 if(reply.StatusCode!=HttpStatusCode.NoContent)
                     throw new InvalidDataException("The Tracker could not verify this device key.");
+                System.Collections.Generic.IEnumerable<string> values;
+                if(!reply.Headers.TryGetValues(LootReviewHeader,out values)) return false;
+                foreach(string value in values) if(value=="1") return true;
+                return false;
             }
         }
         private static string CheckAndProtectKey(string key) {
@@ -392,6 +418,7 @@ namespace TitanToolsDesktopSync {
         private static HttpRequestMessage NewRequest(HttpMethod method,string route,string key) {
             var request=new HttpRequestMessage(method,Website+route);
             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
+            if(route==LootRoute && method==HttpMethod.Post) request.Headers.Add(LootReviewHeader,"1");
             return request;
         }
         private static T Send<T>(HttpClient client,string route,object body,string key,CancellationToken cancellation) {
@@ -433,6 +460,7 @@ namespace TitanToolsDesktopSync {
                 case 403:error="Current guild access and an approved character link are required to sync "+(loot?"loot history.":skills?"profession skills.":"recipes.");break;
                 case 404:case 405:error=loot ? "The Tracker has not enabled loot history uploads yet." : "Tracker sync returned HTTP "+(int)reply.StatusCode+".";break;
                 case 409:error="Wait for WoW to write a newer save, then try again.";break;
+                case 426:error="Update TitanTools Desktop Sync from the guild download and try again.";break;
                 case 429:case 503:error="The Tracker is busy. The next scheduled check will retry.";break;
                 default:error="Tracker sync returned HTTP "+(int)reply.StatusCode+".";break;
             }
@@ -442,6 +470,7 @@ namespace TitanToolsDesktopSync {
         internal static void Pair(string source,string owner,string key,bool includeGuildCache) {
             string protectedKey=CheckAndProtectKey(key);
             ChangeInstallation(delegate {
+                EnsureLocalPath(SettingsFile);
                 Directory.CreateDirectory(Folder);
                 CopyApp();
                 Save(SettingsFile,new Settings {
@@ -476,6 +505,7 @@ namespace TitanToolsDesktopSync {
             });
         }
         private static void CopyApp() {
+            EnsureLocalPath(Executable);
             string running=Application.ExecutablePath;
             if(String.Equals(running,Executable,StringComparison.OrdinalIgnoreCase)) return;
             string temp=Executable+"."+Guid.NewGuid().ToString("N");
@@ -488,6 +518,7 @@ namespace TitanToolsDesktopSync {
         internal static void UpdateInstalledApp() {
             if(String.Equals(Application.ExecutablePath,Executable,StringComparison.OrdinalIgnoreCase)) return;
             ChangeInstallation(delegate {
+                EnsureLocalPath(Executable);
                 Directory.CreateDirectory(Folder);
                 if(File.Exists(Executable) && AssemblyName.GetAssemblyName(Executable).Version>=Assembly.GetExecutingAssembly().GetName().Version) return;
                 CopyApp();
@@ -495,6 +526,9 @@ namespace TitanToolsDesktopSync {
         }
         internal static void WipeConfig() {
             ChangeInstallation(delegate {
+                EnsureLocalPath(PreferencesFile);
+                EnsureLocalPath(ReportFile);
+                EnsureLocalPath(SettingsFile);
                 Startup.SetEnabled(false);
                 LegacySchedule.Disable();
                 if(!Directory.Exists(Folder)) return;
