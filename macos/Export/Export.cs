@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 using TitanToolsDesktopSync;
 
 record Profile(string Id, string Name);
-record Exported(long SnapshotAt, string? Recipes, string? Loot);
+record Exported(long SnapshotAt, string? Recipes, SkillReportRow[] Skills, string? Loot);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(Profile[]))]
@@ -36,12 +36,14 @@ internal static class ExportTool {
             if (owner == null && characters.Length > 1)
                 throw new InvalidDataException("Select a character in Change Setup.");
 
+            bool includeGuild = args[3] == "guild";
             string? recipes = null;
+            SkillReportRow[] skills = Array.Empty<SkillReportRow>();
             if (owner != null) {
-                string recipeExport = cache.Export(owner, out int count, args[3] == "guild");
-                if (count > 0) recipes = recipeExport;
+                recipes = cache.Export(owner, out _, includeGuild, allowEmpty: true);
+                skills = cache.ExportSkills(owner, includeGuild);
             }
-            var export = new Exported(cache.SnapshotAt, recipes, cache.ExportLoot());
+            var export = new Exported(cache.SnapshotAt, recipes, skills, cache.ExportLoot());
             Console.WriteLine(JsonSerializer.Serialize(export, ExportJson.Default.Exported));
             return 0;
         } catch (InvalidDataException error) {

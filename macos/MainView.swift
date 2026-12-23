@@ -170,7 +170,7 @@ struct MainView: View {
                 }
                 .pickerStyle(.menu)
             }
-            Toggle("Include guild reports (collector keys)", isOn: $model.guildReports)
+            Toggle("Include guild profession reports", isOn: $model.guildReports)
         }
     }
 
@@ -186,7 +186,7 @@ struct MainView: View {
         let entries = Array(lines.dropFirst(selectedPage * pageSize).prefix(pageSize).enumerated())
         return Group {
             title("Last sync report")
-            if let stamp = model.report.lastSuccess {
+            if let stamp = model.report.lastUpload {
                 Text("Last successful upload  ·  " + stamp.formatted(date: .numeric, time: .shortened))
                     .foregroundStyle(Palette.muted)
             }

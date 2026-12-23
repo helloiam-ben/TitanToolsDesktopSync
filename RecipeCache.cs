@@ -7,6 +7,14 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 namespace TitanToolsDesktopSync {
+    internal sealed class SkillReportRow {
+        public string character {get;set;}
+        public int profession {get;set;}
+        public int skill {get;set;}
+        public int max {get;set;}
+        public long seen {get;set;}
+    }
+
     internal sealed partial class RecipeCache {
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly HashSet<int> SupportedProfessions = new HashSet<int> {129,164,165,171,182,185,186,197,202,333,356,393};

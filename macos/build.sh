@@ -22,7 +22,7 @@ dotnet publish "$here/Export/TitanToolsExport.csproj" --configuration Release \
     --runtime "$rid" --self-contained true --output "$stage/exporter"
 install -m 755 "$stage/exporter/TitanToolsExport" "$app/Contents/MacOS/TitanToolsExport"
 xcrun swiftc -swift-version 5 -parse-as-library -O -target "$architecture-apple-macosx14.0" \
-    "$here/App.swift" "$here/MainView.swift" "$here/Sync.swift" \
+    "$here/App.swift" "$here/MainView.swift" "$here/Sync.swift" "$here/SyncChecks.swift" \
     -o "$app/Contents/MacOS/TitanToolsDesktopSync"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 cp "$here/TitanHelmet.png" "$app/Contents/Resources/TitanHelmet.png"

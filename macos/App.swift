@@ -200,7 +200,9 @@ final class SyncModel: ObservableObject {
             } catch is CancellationError {
             } catch {
                 if !Task.isCancelled {
-                    report.recipeError = (error as? SyncError)?.localizedDescription ?? "Sync could not be completed. Check the selected save and your connection."
+                    report.checkError = (error as? SyncError)?.localizedDescription ?? "Sync could not be completed. Check the selected save and your connection."
+                    report.lastCheck = Date()
+                    report.checkedNoChanges = false
                     try? write(report, at: "report")
                 }
             }
@@ -352,7 +354,7 @@ private final class NoticeView<Content: View>: NSHostingView<Content> {
 
 @main
 struct DesktopSync {
-    @MainActor static func main() {
+    @MainActor static func main() async {
         if CommandLine.arguments.contains("--self-test") {
             let sample = "titan_recipe_" + String(repeating: "A", count: 43)
             guard DeviceKey.isValid(sample), !DeviceKey.isValid(sample + "\n"),
@@ -360,9 +362,14 @@ struct DesktopSync {
                   Bundle.main.url(forAuxiliaryExecutable: "TitanToolsExport") != nil else {
                 fatalError("The Mac bundle or device-key validation failed.")
             }
+            await SyncChecks.run(key: sample)
             print("macOS bundle resources and device-key validation passed.")
             return
         }
+        runApplication()
+    }
+
+    @MainActor private static func runApplication() {
         let app = NSApplication.shared
         let delegate = DesktopController()
         app.delegate = delegate
