@@ -139,13 +139,6 @@ namespace TitanToolsDesktopSync {
         public int unchanged {get;set;}
         public Skip[] skipped {get;set;}
     }
-    internal sealed class SkillReportRow {
-        public string character {get;set;}
-        public int profession {get;set;}
-        public int skill {get;set;}
-        public int max {get;set;}
-        public long seen {get;set;}
-    }
     internal sealed class SyncResult {
         public int saved {get;set;}
         public int held {get;set;}

@@ -1,0 +1,40 @@
+name: macOS Desktop Sync preview
+
+on:
+  pull_request:
+    paths: ['macos/**', 'RecipeCache.cs', 'LootCache.cs', '.github/workflows/macos-preview.yml']
+  push:
+    branches: ['codex/macos-desktop-sync']
+    paths: ['macos/**', 'RecipeCache.cs', 'LootCache.cs', '.github/workflows/macos-preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package and test on ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: Apple silicon
+            artifact: arm64
+            runner: macos-15
+          - arch: Intel
+            artifact: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: bash macos/build.sh "${{ runner.temp }}/macos-preview"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Desktop-Sync-macOS-${{ matrix.artifact }}-preview
+          path: ${{ runner.temp }}/macos-preview/*
+          if-no-files-found: error
+          retention-days: 14
