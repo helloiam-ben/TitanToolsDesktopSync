@@ -10,10 +10,11 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $output = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $refs = @('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Security.dll','System.Net.Http.dll','System.Web.Extensions.dll','Microsoft.CSharp.dll') |
     ForEach-Object { '/reference:' + (Join-Path $root $_) }
-$sources = @('Program.cs','RecipeCache.cs','LootCache.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$sources = @('Program.cs','Setup.cs','RecipeCache.cs','LootCache.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $product = Join-Path $output 'TitanToolsDesktopSync.exe'
 $helmetIcon = Join-Path $PSScriptRoot 'TitanHelmet.ico'
-& $compiler /nologo /target:winexe /platform:anycpu /optimize+ ("/out:" + $product) ("/win32icon:" + $helmetIcon) @refs @sources
+$manifest = Join-Path $PSScriptRoot 'App.manifest'
+& $compiler /nologo /target:winexe /platform:anycpu /optimize+ ("/out:" + $product) ("/win32icon:" + $helmetIcon) ("/win32manifest:" + $manifest) @refs @sources
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($Verify) {
     $test = Join-Path $output 'TitanToolsDesktopSync.Tests.exe'

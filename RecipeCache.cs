@@ -9,11 +9,12 @@ using System.Text.RegularExpressions;
 namespace TitanToolsDesktopSync {
     internal sealed partial class RecipeCache {
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
-        private static readonly HashSet<int> Crafting = new HashSet<int> {129,164,165,171,185,186,197,202,333};
+        private static readonly HashSet<int> SupportedProfessions = new HashSet<int> {129,164,165,171,182,185,186,197,202,333,356,393};
         private static readonly Regex Start = new Regex(@"^[ \t]*TitanToolsProfessionCache[ \t]*=", RegexOptions.Multiline);
         private static readonly Regex Token = new Regex(@"\G\s*(?:""((?:[^""\\]|\\[\s\S])*)""|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(true|false|nil)\b|([={}\[\],;]))");
         private static readonly Regex Name = new Regex(@"\A[\p{L}\p{M}0-9 .’'-]{1,100}\z");
         private readonly string source;
+        private Dictionary<object,object> recipeCache;
         internal readonly long SnapshotAt;
 
         internal RecipeCache(string path, bool waitForStable) {
@@ -43,11 +44,12 @@ namespace TitanToolsDesktopSync {
         }
 
         private Dictionary<object,object> ReadRecipes() {
+            if (recipeCache != null) return recipeCache;
             Match first = Start.Match(source);
             if (!first.Success) throw new InvalidDataException("The save has no TitanTools profession cache.");
             var cache = new Parser(source, first.Index + first.Length).ReadTable(0);
             if (AsLong(Get(cache,"version")) != 1) throw new InvalidDataException("This TitanTools cache version is unsupported.");
-            return cache;
+            return recipeCache = cache;
         }
 
         internal sealed class Character {
@@ -62,11 +64,7 @@ namespace TitanToolsDesktopSync {
                 .OrderBy(c => c.Name,StringComparer.CurrentCultureIgnoreCase).ToArray();
         }
 
-        internal string Export(string ownerId, out int count, bool includeGuildCache = true) {
-            var cache = ReadRecipes();
-            var owner = AsTable(Get(Table(cache,"owners"),ownerId));
-            string ownerName = Text(owner,"name");
-            if (String.IsNullOrWhiteSpace(ownerName)) throw new InvalidDataException("The selected character is missing from the save.");
+        private static Dictionary<string,Ownership> ReadOwnership(Dictionary<object,object> cache, Dictionary<object,object> owner, string ownerName) {
             var ownership = new Dictionary<string,Ownership>();
             foreach (var raw in Table(cache,"ownership").Values) {
                 var item = AsTable(raw);
@@ -83,6 +81,20 @@ namespace TitanToolsDesktopSync {
             }
             var ownReport=AsTable(Get(owner,"ownership"));
             ownership[Key(ownerName)]=ownReport.Count==0 ? null : new Ownership {Ids=Table(ownReport,"ids"),Revoked=Table(ownReport,"revoked")};
+            return ownership;
+        }
+
+        private static Dictionary<object,object> ReadOwner(Dictionary<object,object> cache, string ownerId) {
+            var owner = AsTable(Get(Table(cache,"owners"),ownerId));
+            if (String.IsNullOrWhiteSpace(Text(owner,"name"))) throw new InvalidDataException("The selected character is missing from the save.");
+            return owner;
+        }
+
+        internal string Export(string ownerId, out int count, bool includeGuildCache = true, bool allowEmpty = false) {
+            var cache = ReadRecipes();
+            var owner = ReadOwner(cache,ownerId);
+            string ownerName = Text(owner,"name");
+            var ownership = ReadOwnership(cache,owner,ownerName);
             var selected = new Dictionary<string,Row>();
             foreach(var entry in Table(owner,"professions")) Add(selected,ownership,ownerName,entry,3);
             if(includeGuildCache) {
@@ -90,7 +102,10 @@ namespace TitanToolsDesktopSync {
                 foreach(var player in Table(cache,"relayed")) foreach(var entry in AsTable(player.Value)) Add(selected,ownership,Text(AsTable(entry.Value),"name"),entry,1);
             }
             count=selected.Count;
-            if (count==0) throw new InvalidDataException("No supported recipe lists are saved yet. Open a profession in WoW and let WoW save the file.");
+            if (count==0) {
+                if (allowEmpty) return null;
+                throw new InvalidDataException("No supported recipe lists are saved yet. Open a profession in WoW and let WoW save the file.");
+            }
             if (count>2048) throw new InvalidDataException("The snapshot exceeds the Tracker’s recipe-list limit.");
             string text="TitanTools\tGuildRecipes\t1\n"+String.Join("\n",selected.Values.Select(r=>r.Name+"\t"+r.Profession+"\t"+r.Ids).OrderBy(s=>s,StringComparer.Ordinal));
             byte[] bytes=Utf8.GetBytes(text);
@@ -98,9 +113,52 @@ namespace TitanToolsDesktopSync {
             return "TitanTools.GuildRecipes.2."+Checksum(bytes)+"."+Convert.ToBase64String(bytes);
         }
 
+        internal SkillReportRow[] ExportSkills(string ownerId, bool includeGuildCache = true) {
+            var cache = ReadRecipes();
+            var owner = ReadOwner(cache,ownerId);
+            string ownerName = Text(owner,"name"), ownerKey = Key(ownerName);
+            var ownership = ReadOwnership(cache,owner,ownerName);
+            var reports = new List<SkillReportRow>();
+            AddSkills(reports,ownership,ownerName,Text(owner,"skills"),AsLong(Get(owner,"skillsSeen")));
+            if (includeGuildCache) {
+                var newest = new Dictionary<string,Dictionary<object,object>>();
+                foreach (var row in Table(cache,"skills").Values.Select(AsTable)) {
+                    string key = Key(Text(row,"name"));
+                    if (key.Length==0 || key==ownerKey) continue;
+                    Dictionary<object,object> previous;
+                    if (!newest.TryGetValue(key,out previous) || AsLong(Get(row,"seen"))>AsLong(Get(previous,"seen"))) newest[key]=row;
+                }
+                foreach (var row in newest.Values)
+                    AddSkills(reports,ownership,Text(row,"name"),Text(row,"csv"),AsLong(Get(row,"seen")));
+            }
+            if (reports.Count>2048) throw new InvalidDataException("The snapshot exceeds the Tracker’s profession skill limit.");
+            return reports.OrderBy(row=>Key(row.character),StringComparer.Ordinal).ThenBy(row=>row.profession).ToArray();
+        }
+
+        private static void AddSkills(List<SkillReportRow> reports, Dictionary<string,Ownership> ownership, string name, string csv, long seen) {
+            name = name.Trim();
+            if (csv.Length==0 || csv.Length>4096 || !Name.IsMatch(name) || !Char.IsLetterOrDigit(name[0])
+                || seen<=0 || seen>DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds()) return;
+            Ownership current;
+            ownership.TryGetValue(Key(name),out current);
+            var rows = new List<SkillReportRow>();
+            var professions = new HashSet<int>();
+            foreach (var entry in csv.Split(',')) {
+                var parts = entry.Split(':');
+                int profession, skill, max;
+                if (parts.Length!=3 || !Int32.TryParse(parts[0],NumberStyles.None,CultureInfo.InvariantCulture,out profession)
+                    || !Int32.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out skill)
+                    || !Int32.TryParse(parts[2],NumberStyles.None,CultureInfo.InvariantCulture,out max)
+                    || profession<1 || !professions.Add(profession) || skill<1 || skill>max || max>10000) return;
+                if (!SupportedProfessions.Contains(profession) || current!=null && !Object.Equals(Get(current.Ids,(long)profession),true)) continue;
+                rows.Add(new SkillReportRow {character=name,profession=profession,skill=skill,max=max,seen=seen*1000});
+            }
+            reports.AddRange(rows);
+        }
+
         private static void Add(Dictionary<string,Row> selected, Dictionary<string,Ownership> ownership, string name, KeyValuePair<object,object> entry, int priority) {
             long rawId=AsLong(entry.Key);
-            if(rawId>Int32.MaxValue || !Crafting.Contains((int)rawId)) return;
+            if(rawId>Int32.MaxValue || !SupportedProfessions.Contains((int)rawId)) return;
             int profession=(int)rawId;
             var record=AsTable(entry.Value);
             long revision=AsLong(Get(record,"revision"));

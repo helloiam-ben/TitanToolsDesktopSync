@@ -1,40 +1,47 @@
 # TitanTools Desktop Sync
 
-**Find a guild crafter sooner.** Keep the Titan Profession Hub up to date from your TitanTools save. Once you pair your PC, the app quietly checks for fresh recipes so guild members can see who can craft what.
+**Find a guild crafter sooner.** Keep recipes and profession ranks in Titan’s Profession Hub up to date from your TitanTools save. Guild members can look up who can craft an item or help with gathering.
+
+> [!NOTE]
+> **macOS preview.** The guild download currently supports Windows. Test builds for Apple silicon and Intel are available through GitHub Actions. A regular Mac download will follow Apple Developer ID signing, notarisation and testing by Mac guild members. [Track the Mac preview](https://github.com/helloiam-ben/TitanToolsDesktopSync/issues/3).
 
 ## Download
 
 - [Latest Windows release](https://github.com/helloiam-ben/TitanToolsDesktopSync/releases/latest)
 - [Profession Hub and device requests](https://forever.titan-guild.com.au/#profession-sync)
 
-The app uses the .NET Framework that ships with Windows 10 22H2 and Windows 11. It does not need Node, PowerShell modules, browser extensions, an administrator account, or a running browser. Windows and Task Scheduler must allow you to run desktop apps and create a task for your own account. The build is tested on Windows 11 x64. Other Windows versions and architectures have not been tested on real hardware.
+The app uses the .NET Framework that ships with Windows 10 22H2 and Windows 11. It runs under your Windows account without administrator access. The build is tested on Windows 11 x64. Other Windows versions and architectures have not been tested on real hardware.
 
-The first release is unsigned. Windows may show an unknown publisher warning. The release publishes a SHA-256 checksum so you can check the file you received. If your computer blocks unsigned software, leave that protection in place.
+The executable is unsigned. Windows may show an unknown publisher warning. The release publishes a SHA-256 checksum so you can check the file you received. If your computer blocks unsigned software, leave that protection in place.
 
 ## Get started
 
-1. Sign in to the Tracker with the Discord account you use in Titan. Open **Settings → Misc → TitanTools Desktop Sync** and select **Get device key**. Guild members with an approved Raider List link receive a key immediately.
-2. Run **TitanToolsDesktopSync.exe** and select your WoW account. Choose a character if the account has multiple saved recipe profiles. Use **Browse** to choose the account folder for a custom WoW installation.
-3. Paste the key into the app and choose **Pair and enable**. The key is shown once. Keep it private and out of screenshots or support requests.
-4. Check the first report. WoW writes the file on logout, exit or /reload. The app checks every five minutes while you’re signed in to Windows, including with its window closed.
+1. Log out of WoW or type `/reload` in game to save your TitanTools data.
+2. Sign in to the Tracker with Discord and open **Settings → Misc → TitanTools Desktop Sync → Get device key**. Guild members with an approved Raider List link receive a key. Keep it private.
+3. Run **TitanToolsDesktopSync.exe** and follow the setup guide. Choose your WoW account, choose a character if prompted, and paste the key. Choose **Pair this PC**.
+4. Choose **Start Background Sync** when ready. The app checks every five minutes while it is open or minimised to the notification tray. Open **Last sync report** to see what reached the Tracker.
 
-Existing users of the PowerShell setup can start the app and choose **Install quiet background sync**. It uses the existing device key and replaces the background launch task. **Pause / resume** controls the schedule. To uninstall, pause the app, remove its task in Windows Task Scheduler, and remove the TitanToolsRecipeSync folder from your local app data. Ask the guild owner to revoke your key.
+Existing users can run the downloaded update. The app keeps the saved device key and disables the older Windows task when the new window opens. Choose **Start Background Sync** to start the new session. The installed app lives at `%LOCALAPPDATA%\TitanToolsRecipeSync\TitanToolsDesktopSync.exe`. To uninstall, choose **Settings → Wipe Config**, exit Desktop Sync, and remove the TitanToolsRecipeSync folder from your local app data. Ask the guild owner to revoke your key if you also want to remove its access to the Tracker.
 
 ## Data and controls
 
-Once paired, **This PC is already paired** appears by the empty key field. Open the installed app by pasting %LOCALAPPDATA%\TitanToolsRecipeSync into File Explorer and running **TitanToolsDesktopSync.exe**. The status line shows whether automatic sync is on or paused. **Last sync report** shows the most recent upload or error. The upload time can stay the same when Windows checks and finds no new recipe data.
+The home screen shows whether background sync is running and the time of the last successful check on **Last sync report**. Use the minus button to minimise to the helmet icon in the notification tray. Right-click the minimise message to dismiss it. Right-click the helmet to open the window, start or stop background sync, or exit. The close button exits Desktop Sync and ends syncing for the session.
 
-Only the character names, profession IDs and recipe IDs needed by the directory are uploaded to the Tracker over HTTPS. The app reads the local file as data and does not execute Lua. It does not collect analytics. Windows encrypts the stored key for your Windows user. The guild owner can revoke it.
+**Settings** has separate switches for launching with Windows and starting sync whenever Desktop Sync launches. Both start off. Turn on Windows startup to reveal **Start minimised in tray** below it. That option sends Windows launches straight to the helmet in the notification tray. Opening Desktop Sync manually shows the window. **Change Setup** opens the account controls. **Enter a new key** asks for confirmation before showing a field. The existing key stays saved until the Tracker verifies the replacement. **Wipe Config** asks for confirmation, clears the local pairing, preferences and report, and returns to first-time setup.
 
-The Tracker saves new and additive lists. It flags characters from guild collector uploads that are missing from the Raider List, and skips ambiguous matches. The guild owner reviews proposed removals under **Officer Hub → TitanTools imports → Recipe sync**. Unchanged files are skipped.
+Open **Last sync report** to see the latest attempted check, the last successful upload and any errors. Use **Previous** and **Next** for longer reports. A successful check advances the button time even when there are no changes to upload.
 
-Keys requested by members can update only characters linked to the requesting Tracker account. The app sends the selected character’s recipes by default. For an owner-managed guild collector, select **Include guild reports** during pairing to submit other cached guild lists. Use a separate key for each device you authorise.
+The app sends character names, learned recipe IDs, reported profession ranks and caps, and eligible loot awards to the Tracker over HTTPS. It reads the local file as data, runs no Lua, and collects no analytics. Windows encrypts the stored key for your Windows user. The guild owner can revoke it.
+
+The Tracker adds recipes for unambiguously matched guild characters. Sync never removes a recipe or restores one retired by an officer. Desktop Sync skips unchanged data.
+
+Select **Include guild profession reports** during pairing to share recipes and skill reports your addon has collected from the guild. A character’s own skill report takes precedence over relayed reports. Use a separate key for each device you authorise.
 
 ### Guild loot history
 
-Desktop Sync includes guild loot history for the selected WoW account. It checks that your key can upload before sending loot. Pause background sync to stop all scheduled uploads. If you replace a member device key in the Tracker, the old key stops working and the new key is shown once.
+Desktop Sync includes guild loot history for the selected WoW account. It checks that your key can upload and that the Tracker supports automatic guild sync before sending loot. Pause background sync to stop all scheduled uploads. If you replace a member device key in the Tracker, the old key stops working and the new key is shown once.
 
-Desktop Sync sends up to 500 eligible delivered awards from the selected addon save in TitanTools History format. The Tracker merges them into Loot History and ignores duplicates, including awards already added by an officer. Removing a local award does not delete it from the Tracker. **Legacy Loot History Import** in Officer Hub accepts a History code from TitanTools → Raid Loot → Settings → Export → History.
+Desktop Sync sends up to 500 eligible delivered awards from the selected addon save in TitanTools History format. The Tracker adds new awards automatically and ignores duplicates, including awards already added by an officer. Removing a local award does not delete it from the Tracker. **Legacy Loot History Import** in Officer Hub accepts a History code from TitanTools → Raid Loot → Settings → Export → History.
 
 ## Build and verify
 
